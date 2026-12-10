@@ -212,7 +212,8 @@ async function askIMAGINA(userText){
   const response = await fetch(BACKEND_URL, {
     method:'POST',
     headers:{ 'Content-Type':'application/json' },
-    body: JSON.stringify({ messages: history })
+    body: JSON.stringify({ messages: history }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
   });
   const data = await response.json();
   if(!response.ok){ throw new Error(data.error || 'Error del backend'); }
@@ -309,8 +310,12 @@ function speakWithBrowser(spokenText, displayText){
       if(speechSynthesis.speaking){ speechSynthesis.pause(); speechSynthesis.resume(); }
       else clearInterval(keepAlive);
     }, 10000);
-    currentUtterance.onend = () => { clearInterval(keepAlive); currentUtterance = null; resolve(); };
-    currentUtterance.onerror = () => { clearInterval(keepAlive); currentUtterance = null; resolve(); };
+    let listo = false;
+    const acabar = () => { if(listo) return; listo = true; clearInterval(keepAlive); clearTimeout(tope); currentUtterance = null; resolve(); };
+    // Tope: en el telefono a veces la voz del navegador nunca avisa que termino
+    const tope = setTimeout(() => { speechSynthesis.cancel(); acabar(); }, 4000 + spokenText.length * 90);
+    currentUtterance.onend = acabar;
+    currentUtterance.onerror = acabar;
     speechSynthesis.speak(currentUtterance);
   });
 }
@@ -388,7 +393,8 @@ async function streamIMAGINA(userText){
   const response = await fetch(BACKEND_URL, {
     method:'POST',
     headers:{ 'Content-Type':'application/json' },
-    body: JSON.stringify({ messages: history, stream: true })
+    body: JSON.stringify({ messages: history, stream: true }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined
   });
   if(!response.ok || !response.body) throw new Error('El backend no respondio en streaming');
 
