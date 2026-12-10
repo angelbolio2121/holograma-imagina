@@ -212,8 +212,7 @@ async function askIMAGINA(userText){
   const response = await fetch(BACKEND_URL, {
     method:'POST',
     headers:{ 'Content-Type':'application/json' },
-    body: JSON.stringify({ messages: history }),
-    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
+    body: JSON.stringify({ messages: history })
   });
   const data = await response.json();
   if(!response.ok){ throw new Error(data.error || 'Error del backend'); }
@@ -272,25 +271,10 @@ function desbloquearAudio(){
 
 function reproducirUrl(url){
   return new Promise((resolve, reject) => {
-    // Vigilante: si el audio no avanza en 8 segundos, se da por fallido
-    // para que el holograma no se quede "hablando" para siempre.
-    let terminado = false;
-    let ultimoAvance = Date.now();
-    const fin = (ok, err) => {
-      if(terminado) return;
-      terminado = true;
-      clearInterval(vigia);
-      player.onended = null; player.onerror = null; player.ontimeupdate = null;
-      if(ok) resolve(); else reject(err);
-    };
-    player.onended = () => fin(true);
-    player.onerror = () => fin(false, new Error('No se pudo reproducir el audio'));
-    player.ontimeupdate = () => { ultimoAvance = Date.now(); };
-    const vigia = setInterval(() => {
-      if(Date.now() - ultimoAvance > 8000){ player.pause(); fin(false, new Error('Audio atorado')); }
-    }, 1000);
+    player.onended = () => resolve();
+    player.onerror = () => reject(new Error('No se pudo reproducir el audio'));
     player.src = url;
-    player.play().catch(e => fin(false, e));
+    player.play().catch(reject);
   });
 }
 
@@ -310,12 +294,8 @@ function speakWithBrowser(spokenText, displayText){
       if(speechSynthesis.speaking){ speechSynthesis.pause(); speechSynthesis.resume(); }
       else clearInterval(keepAlive);
     }, 10000);
-    let listo = false;
-    const acabar = () => { if(listo) return; listo = true; clearInterval(keepAlive); clearTimeout(tope); currentUtterance = null; resolve(); };
-    // Tope: en el telefono a veces la voz del navegador nunca avisa que termino
-    const tope = setTimeout(() => { speechSynthesis.cancel(); acabar(); }, 4000 + spokenText.length * 90);
-    currentUtterance.onend = acabar;
-    currentUtterance.onerror = acabar;
+    currentUtterance.onend = () => { clearInterval(keepAlive); currentUtterance = null; resolve(); };
+    currentUtterance.onerror = () => { clearInterval(keepAlive); currentUtterance = null; resolve(); };
     speechSynthesis.speak(currentUtterance);
   });
 }
@@ -378,12 +358,7 @@ async function playQueue(){
   while(audioQueue.length || !streamDone){
     if(!audioQueue.length){ await sleep(60); continue; }
     const url = audioQueue.shift();
-    try{ await reproducirUrl(url); }
-    catch(e){
-      // Si ElevenLabs falla o está apagado, habla con la voz del navegador
-      const t = new URL(url).searchParams.get('text');
-      if(t) await speakWithBrowser(t, t);
-    }
+    try{ await reproducirUrl(url); }catch(e){ }
   }
   queuePlaying = false;
 }
@@ -393,8 +368,7 @@ async function streamIMAGINA(userText){
   const response = await fetch(BACKEND_URL, {
     method:'POST',
     headers:{ 'Content-Type':'application/json' },
-    body: JSON.stringify({ messages: history, stream: true }),
-    signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined
+    body: JSON.stringify({ messages: history, stream: true })
   });
   if(!response.ok || !response.body) throw new Error('El backend no respondio en streaming');
 
