@@ -271,10 +271,25 @@ function desbloquearAudio(){
 
 function reproducirUrl(url){
   return new Promise((resolve, reject) => {
-    player.onended = () => resolve();
-    player.onerror = () => reject(new Error('No se pudo reproducir el audio'));
+    // Vigilante: si el audio no avanza en 8 segundos, se da por fallido
+    // para que el holograma no se quede "hablando" para siempre.
+    let terminado = false;
+    let ultimoAvance = Date.now();
+    const fin = (ok, err) => {
+      if(terminado) return;
+      terminado = true;
+      clearInterval(vigia);
+      player.onended = null; player.onerror = null; player.ontimeupdate = null;
+      if(ok) resolve(); else reject(err);
+    };
+    player.onended = () => fin(true);
+    player.onerror = () => fin(false, new Error('No se pudo reproducir el audio'));
+    player.ontimeupdate = () => { ultimoAvance = Date.now(); };
+    const vigia = setInterval(() => {
+      if(Date.now() - ultimoAvance > 8000){ player.pause(); fin(false, new Error('Audio atorado')); }
+    }, 1000);
     player.src = url;
-    player.play().catch(reject);
+    player.play().catch(e => fin(false, e));
   });
 }
 
@@ -358,7 +373,12 @@ async function playQueue(){
   while(audioQueue.length || !streamDone){
     if(!audioQueue.length){ await sleep(60); continue; }
     const url = audioQueue.shift();
-    try{ await reproducirUrl(url); }catch(e){ }
+    try{ await reproducirUrl(url); }
+    catch(e){
+      // Si ElevenLabs falla o está apagado, habla con la voz del navegador
+      const t = new URL(url).searchParams.get('text');
+      if(t) await speakWithBrowser(t, t);
+    }
   }
   queuePlaying = false;
 }
